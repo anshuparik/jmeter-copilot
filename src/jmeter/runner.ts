@@ -125,7 +125,7 @@ export class JMeterRunner {
     return { total, passed, failed };
   }
 
-  private getResultsDir(): string {
+  public getResultsDir(): string {
     const config = vscode.workspace.getConfiguration('jmeter');
     const configured = config.get<string>('resultsDirectory', '').trim();
     if (configured) {

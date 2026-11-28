@@ -2,7 +2,7 @@
   "name": "jmeter-vscode-copilot",
   "displayName": "JMeter Copilot",
   "description": "A Copilot-powered JMeter assistant: run test plans, inspect results and failures, and fix & verify your JMX scripts right from VS Code Chat.",
-  "version": "0.1.13",
+  "version": "0.1.14",
   "icon": "media/jmeter.png",
   "publisher": "anshupareek",
   "license": "SEE LICENSE IN LICENSE",
@@ -73,58 +73,93 @@
     "languageModelTools": [
       {
         "name": "run_jmeter_test",
+        "toolReferenceName": "runJmeterTest",
         "displayName": "Run JMeter Test",
-        "modelDescription": "Run a JMeter test plan and return a short summary.",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(play)",
+        "userDescription": "Run a JMeter (.jmx) test plan and return a pass/fail summary.",
+        "modelDescription": "Run a JMeter (.jmx) test plan and return a summary with runId, total, passed, and failed counts. Accepts an absolute or workspace-relative path (or omits planPath to use the active/single workspace .jmx file).",
+        "tags": ["jmeter", "testing"],
         "inputSchema": {
           "type": "object",
           "properties": {
             "planPath": {
               "type": "string",
-              "description": "Absolute path to the JMX file"
+              "description": "Absolute or workspace-relative path to the JMX file"
             },
             "description": {
               "type": "string",
-              "description": "Optional description"
+              "description": "Optional description of why the test is being run"
             }
-          }
+          },
+          "required": []
         }
       },
       {
         "name": "get_jmeter_failures",
+        "toolReferenceName": "getJmeterFailures",
         "displayName": "Get JMeter Failures",
-        "modelDescription": "Get failed samples from the latest or selected JMeter run.",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(error)",
+        "userDescription": "Get failed sampler results from the latest or specified JMeter run.",
+        "modelDescription": "Get failed samples, assertions, status codes, and response snippets from the latest or specified JMeter run (falls back to recent runs on disk).",
+        "tags": ["jmeter", "testing"],
         "inputSchema": {
           "type": "object",
           "properties": {
             "runId": {
-              "type": "string"
+              "type": "string",
+              "description": "Optional JMeter run ID; defaults to the latest run"
+            },
+            "planPath": {
+              "type": "string",
+              "description": "Optional JMX file path or filename to match the latest run for that plan"
             }
-          }
+          },
+          "required": []
         }
       },
       {
         "name": "get_jmeter_sample_detail",
+        "toolReferenceName": "getJmeterSampleDetail",
         "displayName": "Get JMeter Sample Detail",
-        "modelDescription": "Get sample detail for a specific JMeter label.",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(search)",
+        "userDescription": "Get request/response headers, body, and assertions for a JMeter sample.",
+        "modelDescription": "Get detailed request/response headers, body, URL, method, timing, and assertions for a specific JMeter sample label.",
+        "tags": ["jmeter", "testing"],
         "inputSchema": {
           "type": "object",
           "properties": {
             "label": {
-              "type": "string"
+              "type": "string",
+              "description": "Sampler label to inspect"
             },
             "runId": {
-              "type": "string"
+              "type": "string",
+              "description": "Optional JMeter run ID; defaults to the latest run"
+            },
+            "planPath": {
+              "type": "string",
+              "description": "Optional JMX file path or filename to match the latest run for that plan"
             }
-          }
+          },
+          "required": ["label"]
         }
       },
       {
         "name": "list_jmeter_tests",
+        "toolReferenceName": "listJmeterTests",
         "displayName": "List JMeter Tests",
-        "modelDescription": "List discovered JMX files in the workspace.",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(list-unordered)",
+        "userDescription": "List discovered JMeter (.jmx) test plans in the workspace.",
+        "modelDescription": "List all discovered JMeter (.jmx) test plan file paths in the current workspace.",
+        "tags": ["jmeter", "testing"],
         "inputSchema": {
           "type": "object",
-          "properties": {}
+          "properties": {},
+          "required": []
         }
       }
     ],
@@ -329,6 +364,10 @@
   },
   "activationEvents": [
     "onStartupFinished",
-    "workspaceContains:**/*.jmx"
+    "workspaceContains:**/*.jmx",
+    "onLanguageModelTool:run_jmeter_test",
+    "onLanguageModelTool:get_jmeter_failures",
+    "onLanguageModelTool:get_jmeter_sample_detail",
+    "onLanguageModelTool:list_jmeter_tests"
   ]
 }

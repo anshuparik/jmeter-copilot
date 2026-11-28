@@ -42,7 +42,7 @@ export function activate(context: vscode.ExtensionContext) {
     recentRunsStore,
     runStore
   });
-  registerTools(context, runner, runStore, runController);
+  registerTools(context, runner, runStore, runController, recentRunsStore);
 
   const updateStatus = (state: { status: string; summary?: { total: number; passed: number; failed: number }; sampleCount?: number }) => {
     if (state.status === 'running') {
@@ -106,7 +106,7 @@ export function activate(context: vscode.ExtensionContext) {
     }
   });
 
-  const chatParticipant = new JMeterChatParticipant(runController, runStore);
+  const chatParticipant = new JMeterChatParticipant(runController, runStore, recentRunsStore, runner);
   chatParticipant.register(context);
 
   context.subscriptions.push(statusBar);
