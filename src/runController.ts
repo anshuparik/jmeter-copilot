@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as vscode from 'vscode';
+import { JtlParser, IncrementalCountState } from './jmeter/jtlParser';
 import { JMeterRunner } from './jmeter/runner';
 import { RunStore } from './model/runStore';
 import { TestRun, SampleResult } from './model/types';
@@ -13,8 +14,13 @@ export interface RunState {
   summary?: { total: number; passed: number; failed: number };
 }
 
+const LIVE_FULL_PARSE_LIMIT_BYTES = 5 * 1024 * 1024;
+
 export class RunController implements vscode.Disposable {
   private pollTimer?: NodeJS.Timeout;
+  private pollGeneration = 0;
+  private lastPolledSize = -1;
+  private incrementalState?: IncrementalCountState;
   private state: RunState = { status: 'idle' };
   private readonly _onDidChangeState = new vscode.EventEmitter<RunState>();
   private readonly _onDidUpdateSamples = new vscode.EventEmitter<{ total: number; passed: number; failed: number; samples?: SampleResult[] }>();
@@ -71,42 +77,79 @@ export class RunController implements vscode.Disposable {
 
   public async pollFile(jtlPath: string): Promise<void> {
     this.stopPolling();
-    this.pollTimer = setInterval(async () => {
-      try {
-        const summary = await this.computeSummary(jtlPath);
-        this._onDidUpdateSamples.fire(summary);
-      } catch {
-        // ignore polling parse errors
-      }
-    }, 1000);
+    const generation = this.pollGeneration;
+    this.lastPolledSize = -1;
+    this.incrementalState = undefined;
+
+    const scheduleNext = (delayMs: number) => {
+      if (generation !== this.pollGeneration) return;
+      this.pollTimer = setTimeout(async () => {
+        if (generation !== this.pollGeneration) return;
+        let nextDelay = 1000;
+        try {
+          const result = await this.computeSummary(jtlPath);
+          if (generation !== this.pollGeneration) return;
+          if (result) {
+            this._onDidUpdateSamples.fire(result.summary);
+            if (result.largeFile) {
+              nextDelay = 1500;
+            }
+          }
+        } catch {
+          // ignore polling parse errors
+        }
+        scheduleNext(nextDelay);
+      }, delayMs);
+    };
+
+    scheduleNext(1000);
   }
 
   private stopPolling(): void {
+    this.pollGeneration++;
     if (this.pollTimer) {
-      clearInterval(this.pollTimer);
+      clearTimeout(this.pollTimer);
       this.pollTimer = undefined;
     }
+    this.lastPolledSize = -1;
+    this.incrementalState = undefined;
   }
 
-  private async computeSummary(jtlPath: string): Promise<{ total: number; passed: number; failed: number; samples?: SampleResult[] }> {
+  private async computeSummary(
+    jtlPath: string
+  ): Promise<{ summary: { total: number; passed: number; failed: number; samples?: SampleResult[] }; largeFile: boolean } | undefined> {
     if (!fs.existsSync(jtlPath)) {
-      return { total: 0, passed: 0, failed: 0 };
+      if (this.lastPolledSize === 0) return undefined;
+      this.lastPolledSize = 0;
+      return { summary: { total: 0, passed: 0, failed: 0 }, largeFile: false };
     }
 
-    const stats = fs.statSync(jtlPath);
-    if (stats.size > 15 * 1024 * 1024) {
-      const content = fs.readFileSync(jtlPath, 'utf8');
-      const total = (content.match(/<httpSample|<sample/g) || []).length;
-      const passed = (content.match(/s="true"/g) || []).length;
-      const failed = Math.max(0, total - passed);
-      return { total, passed, failed };
+    const stats = await fs.promises.stat(jtlPath);
+    if (stats.size === this.lastPolledSize) {
+      return undefined;
+    }
+    this.lastPolledSize = stats.size;
+
+    if (stats.size > LIVE_FULL_PARSE_LIMIT_BYTES) {
+      if (!this.incrementalState) {
+        this.incrementalState = JtlParser.createIncrementalState();
+      }
+      await JtlParser.countSamplesIncremental(jtlPath, this.incrementalState);
+      return {
+        summary: {
+          total: this.incrementalState.total,
+          passed: this.incrementalState.passed,
+          failed: this.incrementalState.failed
+        },
+        largeFile: true
+      };
     }
 
     const samples = await this.runner.parseSampleFile(jtlPath);
     const total = samples.length;
     const passed = samples.filter((sample) => sample.success !== false).length;
     const failed = total - passed;
-    return { total, passed, failed, samples };
+    return { summary: { total, passed, failed, samples }, largeFile: false };
   }
 
   public dispose(): void {

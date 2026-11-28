@@ -115,7 +115,7 @@ export class JMeterRunner {
     if (!fs.existsSync(jtlPath)) {
       return [];
     }
-    return JtlParser.parseFile(jtlPath);
+    return JtlParser.parseFileAsync(jtlPath);
   }
 
   private computeSummary(samples: SampleResult[]): { total: number; passed: number; failed: number } {

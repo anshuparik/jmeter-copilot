@@ -83,7 +83,11 @@ export function registerCommands(context: vscode.ExtensionContext, deps: Command
       const entry = runId ? recent.find((item) => item.id === runId) : undefined;
       const targetEntry = entry ?? (target && lastRunAt !== undefined ? recent.find((item) => item.jmxPath === target && Math.abs(item.lastRunAt - lastRunAt) < 60000) : undefined);
       if (targetEntry?.jtlPath && fs.existsSync(targetEntry.jtlPath)) {
-        const samples = await deps.runner.parseSampleFile(targetEntry.jtlPath);
+        const jtlPath = targetEntry.jtlPath;
+        const samples = await vscode.window.withProgress(
+          { location: vscode.ProgressLocation.Notification, title: 'Loading JMeter results...' },
+          () => deps.runner.parseSampleFile(jtlPath)
+        );
         const summary = {
           total: samples.length,
           passed: samples.filter((s) => s.success !== false).length,
@@ -97,8 +101,9 @@ export function registerCommands(context: vscode.ExtensionContext, deps: Command
           completedAt: targetEntry.lastRunAt,
           summary,
           samples,
-          jtlPath: targetEntry.jtlPath
+          jtlPath
         };
+        deps.runStore.add(run);
       }
     }
 
