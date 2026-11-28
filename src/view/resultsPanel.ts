@@ -615,6 +615,21 @@ export class ResultsPanel implements vscode.Disposable {
       document.getElementById('response-details').style.display = 'none';
     }
 
+    function nonEmptyText(value) {
+      if (value === undefined || value === null) return undefined;
+      if (typeof value === 'object') {
+        if ('_text' in value && value._text !== undefined && value._text !== null) {
+          const text = String(value._text);
+          return text.trim().length > 0 ? text : undefined;
+        }
+        return undefined;
+      }
+      if (typeof value === 'string') {
+        return value.trim().length > 0 ? value : undefined;
+      }
+      return String(value);
+    }
+
     function showSampleDetails(sample) {
       selectedSample = sample;
 
@@ -622,14 +637,16 @@ export class ResultsPanel implements vscode.Disposable {
       document.getElementById('sampler-empty').style.display = 'none';
       document.getElementById('sampler-details').style.display = 'block';
 
-      document.getElementById('detail-label').textContent = sample.label || 'N/A';
+      document.getElementById('detail-label').textContent = nonEmptyText(sample.label) || 'N/A';
       const isPass = sample.success !== false;
       document.getElementById('detail-result').innerHTML = isPass
         ? '<span class="pass-text">PASS</span>'
         : '<span class="fail-text">FAIL</span>';
 
-      document.getElementById('detail-rc').textContent = \`\${sample.responseCode || 'N/A'} \${sample.responseMessage || ''}\`;
-      document.getElementById('detail-thread').textContent = sample.thread || 'N/A';
+      const rc = nonEmptyText(sample.responseCode) || 'N/A';
+      const rm = nonEmptyText(sample.responseMessage) || '';
+      document.getElementById('detail-rc').textContent = rm ? \`\${rc} \${rm}\` : rc;
+      document.getElementById('detail-thread').textContent = nonEmptyText(sample.thread) || 'N/A';
       document.getElementById('detail-loadtime').textContent = sample.elapsed !== undefined ? \`\${sample.elapsed} ms\` : 'N/A';
       document.getElementById('detail-latency').textContent = sample.latency !== undefined ? \`\${sample.latency} ms\` : 'N/A';
       document.getElementById('detail-timestamp').textContent = sample.timestamp ? new Date(sample.timestamp).toLocaleString() : 'N/A';
@@ -643,7 +660,18 @@ export class ResultsPanel implements vscode.Disposable {
         const ul = document.createElement('ul');
         sample.assertions.forEach(a => {
           const li = document.createElement('li');
-          li.innerHTML = \`<strong>\${a.name || 'Assertion'}</strong>: \${a.failure ? '<span class="fail-text">FAILED</span>' : '<span class="pass-text">PASSED</span>'} \${a.failureMessage ? \` - \${a.failureMessage}\` : ''}\`;
+          const nameEl = document.createElement('strong');
+          nameEl.textContent = nonEmptyText(a.name) || 'Assertion';
+          li.appendChild(nameEl);
+          li.appendChild(document.createTextNode(': '));
+          const statusEl = document.createElement('span');
+          statusEl.className = a.failure ? 'fail-text' : 'pass-text';
+          statusEl.textContent = a.failure ? 'FAILED' : 'PASSED';
+          li.appendChild(statusEl);
+          const failureMsg = nonEmptyText(a.failureMessage);
+          if (failureMsg) {
+            li.appendChild(document.createTextNode(\` - \${failureMsg}\`));
+          }
           ul.appendChild(li);
         });
         assertionContainer.appendChild(ul);
@@ -653,19 +681,23 @@ export class ResultsPanel implements vscode.Disposable {
       document.getElementById('request-empty').style.display = 'none';
       document.getElementById('request-details').style.display = 'block';
 
-      document.getElementById('req-url').textContent = sample.url || 'N/A';
-      document.getElementById('req-method').textContent = sample.method || 'N/A';
-      document.getElementById('req-cookies').textContent = sample.cookies || 'None';
-      document.getElementById('req-headers').textContent = sample.requestHeader || 'None';
-      document.getElementById('req-body').textContent = sample.requestData || sample.samplerData || sample.queryString || 'None';
+      document.getElementById('req-url').textContent = nonEmptyText(sample.url) || 'N/A';
+      document.getElementById('req-method').textContent = nonEmptyText(sample.method) || 'N/A';
+      document.getElementById('req-cookies').textContent = nonEmptyText(sample.cookies) || 'None';
+      document.getElementById('req-headers').textContent = nonEmptyText(sample.requestHeader) || 'None';
+      document.getElementById('req-body').textContent =
+        nonEmptyText(sample.requestData) ||
+        nonEmptyText(sample.samplerData) ||
+        nonEmptyText(sample.queryString) ||
+        'None';
 
       // Response Tab
       document.getElementById('response-empty').style.display = 'none';
       document.getElementById('response-details').style.display = 'block';
 
       document.getElementById('truncation-warning').style.display = sample.bodyTruncated ? 'block' : 'none';
-      document.getElementById('res-headers').textContent = sample.responseHeader || 'None';
-      document.getElementById('res-body').textContent = sample.responseData || 'None';
+      document.getElementById('res-headers').textContent = nonEmptyText(sample.responseHeader) || 'None';
+      document.getElementById('res-body').textContent = nonEmptyText(sample.responseData) || 'None';
     }
 
     setButtons('idle');

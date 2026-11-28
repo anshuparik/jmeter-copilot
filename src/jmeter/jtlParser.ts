@@ -17,21 +17,40 @@ function decodeEntities(value: string): string {
 
 function toString(value: unknown): string | undefined {
   if (value === undefined || value === null) return undefined;
-  if (typeof value === 'object' && value !== null && '_text' in value) {
-    return decodeEntities(String((value as any)._text));
+  if (typeof value === 'object') {
+    if ('_text' in value) {
+      const rawText = (value as { _text?: unknown })._text;
+      if (rawText === undefined || rawText === null) return undefined;
+      const decoded = decodeEntities(String(rawText));
+      return decoded.trim().length > 0 ? decoded : undefined;
+    }
+    return undefined;
   }
-  if (typeof value === 'string') return decodeEntities(value);
+  if (typeof value === 'string') {
+    const decoded = decodeEntities(value);
+    return decoded.trim().length > 0 ? decoded : undefined;
+  }
   return String(value);
 }
 
+function unwrapText(value: unknown): unknown {
+  if (typeof value === 'object' && value !== null && '_text' in value) {
+    return (value as { _text?: unknown })._text;
+  }
+  return value;
+}
+
 function toNumber(value: unknown): number | undefined {
-  const parsed = Number(value);
+  const unwrapped = unwrapText(value);
+  if (unwrapped === undefined || unwrapped === null || unwrapped === '') return undefined;
+  const parsed = Number(unwrapped);
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
 function toBoolean(value: unknown): boolean | undefined {
-  if (typeof value === 'boolean') return value;
-  if (typeof value === 'string') return value.toLowerCase() === 'true';
+  const unwrapped = unwrapText(value);
+  if (typeof unwrapped === 'boolean') return unwrapped;
+  if (typeof unwrapped === 'string') return unwrapped.toLowerCase() === 'true';
   return undefined;
 }
 
@@ -183,7 +202,9 @@ export class JtlParser {
     const column = (name: string) => headers.indexOf(name);
     const get = (fields: string[], name: string): string | undefined => {
       const idx = column(name);
-      return idx >= 0 ? fields[idx] : undefined;
+      if (idx < 0) return undefined;
+      const val = fields[idx];
+      return val !== undefined && val.trim().length > 0 ? val : undefined;
     };
     const maxBytes = maxResponseBytes ?? vscode.workspace.getConfiguration('jmeter').get<number>('maxResponseBytes', 100000);
     const samples: SampleResult[] = [];
