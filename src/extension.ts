@@ -6,6 +6,7 @@ import { RunController } from './runController';
 import { RunStore } from './model/runStore';
 import { RecentRunsStore } from './model/recentRuns';
 import { registerTools } from './tools';
+import { registerMcpProvider } from './mcp/jmeterMcpServer';
 import { RecentRunsTreeDataProvider } from './view/recentRunsTree';
 import { ResultsPanel } from './view/resultsPanel';
 import { TestPlansTreeDataProvider } from './view/testPlansTree';
@@ -43,6 +44,7 @@ export function activate(context: vscode.ExtensionContext) {
     runStore
   });
   registerTools(context, runner, runStore, runController, recentRunsStore);
+  registerMcpProvider(context, runner, runStore, runController, recentRunsStore);
 
   const updateStatus = (state: { status: string; summary?: { total: number; passed: number; failed: number }; sampleCount?: number }) => {
     if (state.status === 'running') {
