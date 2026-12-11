@@ -2,7 +2,7 @@
   "name": "jmeter-vscode-copilot",
   "displayName": "JMeter Copilot",
   "description": "A Copilot-powered JMeter assistant: run test plans, inspect results and failures, and fix & verify your JMX scripts right from VS Code Chat.",
-  "version": "0.1.15",
+  "version": "0.1.16",
   "icon": "media/jmeter.png",
   "publisher": "anshupareek",
   "license": "SEE LICENSE IN LICENSE",
@@ -56,6 +56,7 @@
     "watch:esbuild": "node esbuild.js --watch",
     "watch:tsc": "tsc --noEmit --watch --project tsconfig.json",
     "package": "npm run check-types && node esbuild.js --production",
+    "test": "node scripts/test.mjs",
     "vscode:prepublish": "npm run package",
     "vsix": "vsce package --no-dependencies"
   },
@@ -161,6 +162,41 @@
           "properties": {},
           "required": []
         }
+      },
+      {
+        "name": "get_jmeter_run_status",
+        "toolReferenceName": "getJmeterRunStatus",
+        "displayName": "Get JMeter Run Status",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(pulse)",
+        "userDescription": "Check current JMeter run status and latest run summary.",
+        "modelDescription": "Check whether JMeter Copilot currently has an active running test or is idle, along with sample counts and the latest run summary.",
+        "tags": ["jmeter", "testing"],
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "required": []
+        }
+      },
+      {
+        "name": "stop_jmeter_test",
+        "toolReferenceName": "stopJmeterTest",
+        "displayName": "Stop JMeter Test",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(debug-stop)",
+        "userDescription": "Stop the currently running JMeter test execution.",
+        "modelDescription": "Stop the active JMeter test execution started by JMeter Copilot.",
+        "tags": ["jmeter", "testing"],
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "required": []
+        }
+      }
+    ],
+    "chatSkills": [
+      {
+        "path": "./skills/jmeter-copilot/SKILL.md"
       }
     ],
     "mcpServerDefinitionProviders": [
@@ -374,6 +410,8 @@
     "onLanguageModelTool:run_jmeter_test",
     "onLanguageModelTool:get_jmeter_failures",
     "onLanguageModelTool:get_jmeter_sample_detail",
-    "onLanguageModelTool:list_jmeter_tests"
+    "onLanguageModelTool:list_jmeter_tests",
+    "onLanguageModelTool:get_jmeter_run_status",
+    "onLanguageModelTool:stop_jmeter_test"
   ]
 }

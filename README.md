@@ -6,7 +6,7 @@
 
 A **Copilot-powered Apache JMeter assistant** for Visual Studio Code. Run JMeter test plans, inspect live and past results, review request/response details, and let Copilot **fix and verify your JMX scripts** — all from the Chat view, the sidebar, or the command palette.
 
-![Version](https://img.shields.io/badge/version-0.1.7-blue) ![License](https://img.shields.io/badge/license-MIT-green) ![VS Code](https://img.shields.io/badge/VS%20Code-1.95%2B-007ACC)
+![Version](https://img.shields.io/badge/version-0.1.16-blue) ![License](https://img.shields.io/badge/license-MIT-green) ![VS Code](https://img.shields.io/badge/VS%20Code-1.95%2B-007ACC)
 
 ---
 
@@ -22,13 +22,13 @@ A **Copilot-powered Apache JMeter assistant** for Visual Studio Code. Run JMeter
 
 ## ✨ What it does
 
-- **Run JMeter test plans** — from the sidebar (Test Plans view), the explorer context menu, the command palette, or Copilot Chat (`@JMeter /run`).
+- **Run JMeter test plans** — from the sidebar (Test Plans view), the explorer context menu, the command palette, Copilot Agent (MCP / Agent Skill), or `@JMeter /run` in Local Chat.
 - **Auto-detect JMeter** — finds `jmeter`/`jmeter.bat` via settings, `JMETER_HOME`, `PATH`, and common install locations.
-- **Live results** — a Results panel streams sample counts into the editor while JMeter runs.
-- **Detailed inspection** — for each sample: URL, method, status, elapsed/latency, request & response headers, request body, response body, and assertion results.
+- **Live results & large-run support** — streams sample counts into the Results panel with incremental parsing, search/filtering, 500-item pagination, and on-demand sample hydration for long multi-minute runs.
+- **Detailed inspection & clear errors** — for each sample: URL, method, status, elapsed/latency, request & response headers, request body, response body, and assertion results; surfaces JMeter XML/load errors (`NonGUIDriver`) clearly instead of showing empty `0`-sample success.
 - **Recent Runs history** — every execution is recorded with the plan name, timestamp, and pass/fail summary; click any entry to reopen its results.
-- **Copilot tools** — `list_jmeter_tests`, `run_jmeter_test`, `get_jmeter_failures`, `get_jmeter_sample_detail` are registered so Copilot can act on your behalf.
-- **Stop & Clear** — interrupt a running test, or clear the results and history.
+- **Copilot Agent Skill, MCP server & LM tools** — bundles the `jmeter-copilot` Agent Skill (`chatSkills`), exposes a built-in localhost Streamable HTTP MCP server (`JMeter Copilot`), and registers VS Code Language Model tools (`list_jmeter_tests`, `run_jmeter_test`, `get_jmeter_failures`, `get_jmeter_sample_detail`, `get_jmeter_run_status`, `stop_jmeter_test`).
+- **Stop & Clear** — interrupt a running test (from the UI or `stop_jmeter_test`), or clear the results and history.
 
 ---
 
@@ -78,30 +78,48 @@ After installing, **reload the window** (`Ctrl+Shift+P` → `Developer: Reload W
 
 ---
 
-## 💬 Using Copilot Chat
+## 💬 Using Copilot Chat (Agent Skills, MCP & `@JMeter`)
 
-Open **Copilot Chat** and use the `@JMeter` participant:
+JMeter Copilot works across **both** VS Code's modern **Copilot** harness (recommended — using Agent Skills + MCP per VS Code's customization model) and the legacy **Local** harness (`@JMeter` chat participant):
 
-```
+### Option 1 — Modern Copilot Harness (Agent Skill + MCP)
+
+1. Open a **fresh (`+`) Chat** directly in **Copilot** mode.
+   > **Tip:** Do **not** start a chat in `Local` and click *"Move to Copilot"* — VS Code's session migration drops extension MCP servers on the migrated session. Start a new `+` **Copilot** chat instead.
+2. Ask naturally in plain English — the bundled **`jmeter-copilot` Agent Skill** guides Copilot to use the built-in **`JMeter Copilot` MCP server**:
+   ```text
+   Run CSVSample.jmx using the JMeter Copilot tools, inspect any failures, fix the JMX, and re-run to verify.
+   ```
+3. You do **not** need to configure any external MCP command or port manually — the extension starts a localhost, bearer-authenticated Streamable HTTP MCP server automatically.
+
+### Option 2 — Local Harness (`@JMeter` Chat Participant)
+
+In **Local** Chat, `@JMeter` slash commands remain supported:
+
+```text
 @JMeter /run PerformanceTestPlanMemoryThread.jmx
 ```
 
 | Command | Description |
 | --- | --- |
-| `/run [plan.jmx]` | Run a JMeter test plan (optionally by name) |
+| `/run [plan.jmx]` | Run a JMeter test plan (optionally by name or open `.jmx` tab) |
 | `/failures` | Show detailed list of failing samples from the latest run |
-| `/fix` | Analyze the latest run's failures and suggest a fix plan |
+| `/fix` | Run/inspect failures, edit the `.jmx` with Copilot, and re-run to verify |
 
-### Copilot tools
+### Registered Tools (MCP & `vscode.lm`)
 
-Registered via `vscode.lm.registerTool`, so Copilot can call them automatically:
+All six tools are available both via the built-in **`JMeter Copilot`** MCP server and via `vscode.lm.registerTool` (`#runJmeterTest`, `#getJmeterFailures`, `#getJmeterSampleDetail`, `#listJmeterTests`, `#getJmeterRunStatus`, `#stopJmeterTest`):
 
 | Tool | Input | Returns |
 | --- | --- | --- |
-| `list_jmeter_tests` | — | All `.jmx` files discovered in the workspace |
-| `run_jmeter_test` | `planPath` | Run summary (total / passed / failed) + run id |
-| `get_jmeter_failures` | `runId?` | Detailed failures (assertions, URLs, response snippets) |
-| `get_jmeter_sample_detail` | `label`, `runId?` | Full JSON detail for a sample |
+| `list_jmeter_tests` | — | All `.jmx` files discovered in the workspace or open tabs |
+| `run_jmeter_test` | `planPath?`, `description?` | Run summary (`total` / `passed` / `failed`) + `runId` (updates Results UI) |
+| `get_jmeter_failures` | `runId?`, `planPath?` | Detailed failures (assertions, URLs, HTTP codes, response snippets) |
+| `get_jmeter_sample_detail` | `label`, `runId?`, `planPath?` | Full request/response headers, body, timing & assertions |
+| `get_jmeter_run_status` | — | Current state (`idle`/`running`/`done`), live count & latest run summary |
+| `stop_jmeter_test` | — | Stops the active JMeter test execution |
+
+> **Troubleshooting:** Avoid keeping other JMeter extensions installed that register the conflicting command `jmeter.runTest`. If a JMeter tool isn't listed yet in a `Copilot` chat, ask Copilot to search its tools for `JMeter-Copilot` (rather than checking `extensions_manage`, which only lists Copilot CLI plugins).
 
 ---
 
@@ -109,7 +127,7 @@ Registered via `vscode.lm.registerTool`, so Copilot can call them automatically:
 
 | Setting | Default | Description |
 | --- | --- | --- |
-| `jmeter.executablePath` | `""` | Absolute path to the JMeter executable |
+| `jmeter.executablePath` | `""` | Absolute path to the JMeter executable (also checks `jmeter.jmeterPath` if set) |
 | `jmeter.jmeterHome` | `""` | JMeter home directory (auto-detected if empty) |
 | `jmeter.javaPath` | `""` | Java executable path |
 | `jmeter.maxResponseBytes` | `100000` | Maximum response bytes kept per sample |

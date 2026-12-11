@@ -60,30 +60,57 @@ export class JMeterRunner {
     this.outputChannel.appendLine(`Spawned JMeter (PID ${child.pid ?? 'unknown'}), waiting for it to finish...`);
     pollCallback?.(jtlPath);
 
+    const outputTail: string[] = [];
+    let outputTailChars = 0;
+    const appendCaptured = (text: string) => {
+      outputTail.push(text);
+      outputTailChars += text.length;
+      while (outputTailChars > 32000 && outputTail.length > 1) {
+        const removed = outputTail.shift()!;
+        outputTailChars -= removed.length;
+      }
+    };
+
     if (child.stdout) {
       child.stdout.on('data', (data: Buffer) => {
-        this.outputChannel.appendLine(data.toString());
+        const text = data.toString();
+        appendCaptured(text);
+        this.outputChannel.appendLine(text);
       });
     }
     if (child.stderr) {
       child.stderr.on('data', (data: Buffer) => {
-        this.outputChannel.appendLine(data.toString());
+        const text = data.toString();
+        appendCaptured(text);
+        this.outputChannel.appendLine(text);
       });
     }
 
-    const exitCode = await new Promise<number | null>((resolve, reject) => {
-      child.once('error', (error: Error) => reject(new Error(error.message)));
-      child.once('close', (code: number | null) => resolve(code ?? null));
-    });
+    let exitCode: number | null;
+    try {
+      exitCode = await new Promise<number | null>((resolve, reject) => {
+        child.once('error', (error: Error) => reject(new Error(error.message)));
+        child.once('close', (code: number | null) => resolve(code ?? null));
+      });
+    } finally {
+      this.currentProcess = undefined;
+    }
 
     this.outputChannel.appendLine(`JMeter exited (code ${exitCode}) after ${((Date.now() - startedAt) / 1000).toFixed(1)}s`);
 
     const samples = await this.parseSampleFile(jtlPath);
+    const combinedOutput = outputTail.join('');
+    if (samples.length === 0) {
+      const fatalError = this.extractFatalError(combinedOutput, exitCode);
+      if (fatalError) {
+        this.outputChannel.appendLine(`Run failed: ${fatalError}`);
+        throw new Error(fatalError);
+      }
+    }
     const summary = this.computeSummary(samples);
     run.summary = { ...summary, filePath: resolvedPath, startedAt: run.startedAt, completedAt: Date.now() };
     run.samples = samples;
     run.completedAt = Date.now();
-    this.currentProcess = undefined;
     this.runStore.add(run);
     this.outputChannel.appendLine(`Run complete: ${summary.total} samples (${summary.passed} passed, ${summary.failed} failed)`);
     await this.recentRunsStore.add({
@@ -116,6 +143,32 @@ export class JMeterRunner {
       return [];
     }
     return JtlParser.parseFileAsync(jtlPath);
+  }
+
+  private extractFatalError(output: string, exitCode: number | null): string | undefined {
+    const hasErrorMarker =
+      /Error in NonGUIDriver|An error occurred:|errorlevel=[1-9]/i.test(output) ||
+      (exitCode !== null && exitCode !== 0);
+    if (!hasErrorMarker) {
+      return undefined;
+    }
+
+    const errMatch = output.match(/(?:Error in NonGUIDriver|An error occurred:)[\s\S]{0,600}/i);
+    if (errMatch) {
+      const cleaned = errMatch[0]
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter((line) => line && !/^Detail:|^----|^cause-|^first-jmeter-|^class\s*:|^required-type|^converter-type|^path\s*:|^version\s*:|^errorlevel=|^Press any key/i.test(line))
+        .slice(0, 6)
+        .join(' ');
+      if (cleaned) {
+        return cleaned;
+      }
+    }
+
+    return exitCode !== null && exitCode !== 0
+      ? `JMeter exited with code ${exitCode} and recorded 0 samples.`
+      : 'JMeter failed with an error and recorded 0 samples (see JMeter Copilot Output).';
   }
 
   private computeSummary(samples: SampleResult[]): { total: number; passed: number; failed: number } {

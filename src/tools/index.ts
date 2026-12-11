@@ -7,6 +7,7 @@ import { getJmeterFailuresAsync } from './getJmeterFailures';
 import { getJmeterSampleDetailAsync } from './getJmeterSampleDetail';
 import { listJmeterTests } from './listJmeterTests';
 import { resolveToolPlanPath, runJmeterTest } from './runJmeterTest';
+import { getJmeterRunStatusAsync, stopJmeterTest } from './runStatus';
 
 function textResult(text: string): vscode.LanguageModelToolResult {
   return new vscode.LanguageModelToolResult([new vscode.LanguageModelTextPart(text)]);
@@ -119,6 +120,36 @@ export function registerTools(
           return textResult(tests.length > 0 ? tests.join('\n') : 'No JMeter (.jmx) test plans found in the workspace.');
         } catch (err) {
           return textResult(`Failed to list JMeter tests: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+    }),
+    vscode.lm.registerTool<Record<string, never>>('get_jmeter_run_status', {
+      prepareInvocation() {
+        return {
+          invocationMessage: 'Checking JMeter run status'
+        };
+      },
+      async invoke() {
+        try {
+          const text = await getJmeterRunStatusAsync(runStore, runController, recentRunsStore);
+          return textResult(text);
+        } catch (err) {
+          return textResult(`Failed to get JMeter run status: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+    }),
+    vscode.lm.registerTool<Record<string, never>>('stop_jmeter_test', {
+      prepareInvocation() {
+        return {
+          invocationMessage: 'Stopping active JMeter test'
+        };
+      },
+      async invoke() {
+        try {
+          const text = stopJmeterTest(runner, runController);
+          return textResult(text);
+        } catch (err) {
+          return textResult(`Failed to stop JMeter test: ${err instanceof Error ? err.message : String(err)}`);
         }
       }
     })

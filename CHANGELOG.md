@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.16
+
+- Added bundled `jmeter-copilot` Agent Skill (`contributes.chatSkills`) for modern Copilot harness discovery alongside `@JMeter` (`Local`).
+- Added `get_jmeter_run_status` and `stop_jmeter_test` across both `vscode.lm` tools and the built-in `JMeter Copilot` MCP server.
+- Surfaced fatal `NonGUIDriver` / `0`-sample XML load errors cleanly across UI, `@JMeter`, and tools.
+- Hardened the local MCP server (dynamic version, `instructions` on `initialize`, `Host`/`Origin` and `Mcp-Session-Id` validation, `1 MB` payload guard).
+- Added `jmeter.jmeterPath` fallback and async `detectVersion` in `JMeterLocator`.
+- Added automated `npm test` suite and updated `README.md`.
+
 ## 0.1.3
 
 - Fixed extension icon not displaying.

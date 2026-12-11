@@ -165,12 +165,19 @@ export class JMeterChatParticipant {
           });
           try {
             const run = await this.runController.start(targetUri.fsPath);
-            const statusIcon = run.summary.failed > 0 ? '❌' : '✅';
-            stream.markdown(
-              `${statusIcon} **Run Completed!**\n\n- **Total Samples**: ${run.summary.total}\n- **Passed**: ${run.summary.passed}\n- **Failed**: ${run.summary.failed}\n\nUse \`/failures\` or \`/fix\` to inspect or fix errors.`
-            );
+            if (run.summary.total === 0) {
+              stream.markdown(
+                `⚠️ **Run Finished with 0 Samples** for \`${run.jmxPath}\`.\n\nNo sampler results were recorded (check that at least one Thread Group/sampler is enabled, or check the **JMeter Copilot** Output channel).`
+              );
+            } else {
+              const statusIcon = run.summary.failed > 0 ? '❌' : '✅';
+              stream.markdown(
+                `${statusIcon} **Run Completed!**\n\n- **Total Samples**: ${run.summary.total}\n- **Passed**: ${run.summary.passed}\n- **Failed**: ${run.summary.failed}\n\nUse \`/failures\` or \`/fix\` to inspect or fix errors.`
+              );
+            }
           } catch (err) {
-            stream.markdown(`❌ Run failed: ${err instanceof Error ? err.message : String(err)}`);
+            const msg = err instanceof Error ? err.message : String(err);
+            stream.markdown(`❌ **Run failed:** ${msg}\n\nCheck the **JMeter Copilot** Output channel or run \`/fix\` to repair the test plan.`);
           } finally {
             progressSub.dispose();
             cancelSub.dispose();
@@ -241,11 +248,23 @@ export class JMeterChatParticipant {
       jmxHint
     );
 
-    if (!currentRun && this.runController) {
-      const resolved = await resolveToolPlanPath(jmxHint);
+    let startupLoadError: string | undefined;
+    if ((!currentRun || currentRun.summary.total === 0) && this.runController) {
+      const resolved = await resolveToolPlanPath(jmxHint ?? currentRun?.jmxPath);
       if (resolved.path) {
         stream.progress(`Running ${resolved.path} to capture failures...`);
-        currentRun = await this.runWithProgress(resolved.path, stream, token, 'Running JMeter');
+        try {
+          currentRun = await this.runWithProgress(resolved.path, stream, token, 'Running JMeter');
+        } catch (err) {
+          startupLoadError = err instanceof Error ? err.message : String(err);
+          currentRun = {
+            id: `err-${Date.now()}`,
+            jmxPath: resolved.path,
+            startedAt: Date.now(),
+            summary: { total: 0, passed: 0, failed: 1, filePath: resolved.path },
+            samples: []
+          };
+        }
       }
     }
 
@@ -254,13 +273,19 @@ export class JMeterChatParticipant {
       return;
     }
 
-    if (currentRun.summary.failed === 0) {
+    if (currentRun.summary.failed === 0 && !startupLoadError) {
+      if (currentRun.summary.total === 0) {
+        stream.markdown(`⚠️ \`${currentRun.jmxPath}\` recorded 0 samples. Check that at least one Thread Group/sampler is enabled or inspect the JMX file.`);
+        return;
+      }
       stream.markdown(`✅ \`${currentRun.jmxPath}\` passed completely (${currentRun.summary.passed}/${currentRun.summary.total}). No fixes needed!`);
       return;
     }
 
     const initialSummary = { ...currentRun.summary };
-    const initialFailures = await formatFailuresFromRunAsync(currentRun);
+    const initialFailures = startupLoadError
+      ? `JMeter failed to load/run "${currentRun.jmxPath}":\n${startupLoadError}`
+      : await formatFailuresFromRunAsync(currentRun);
     let totalEditsApplied = 0;
     let needsVerificationRun = false;
     let finalExplanation = '';

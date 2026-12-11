@@ -9,6 +9,24 @@ import { getJmeterFailuresAsync } from '../tools/getJmeterFailures';
 import { getJmeterSampleDetailAsync } from '../tools/getJmeterSampleDetail';
 import { listJmeterTests } from '../tools/listJmeterTests';
 import { resolveToolPlanPath, runJmeterTest } from '../tools/runJmeterTest';
+import { getJmeterRunStatusAsync, stopJmeterTest } from '../tools/runStatus';
+
+const MAX_REQUEST_BODY_BYTES = 1024 * 1024;
+const MCP_SERVER_INSTRUCTIONS =
+  'JMeter Copilot VS Code extension MCP server. Use these tools (list_jmeter_tests, run_jmeter_test, get_jmeter_failures, get_jmeter_sample_detail, get_jmeter_run_status, stop_jmeter_test) to list, run, inspect, stop, and verify .jmx plans instead of executing jmeter/jmeter.bat via shell. Do not call extensions_manage to check VS Code extensions.';
+
+function isLocalhostHostOrOrigin(value: string | undefined): boolean {
+  if (!value) {
+    return true;
+  }
+  try {
+    const parsed = value.includes('://') ? new URL(value) : new URL(`http://${value}`);
+    const host = parsed.hostname.toLowerCase();
+    return host === '127.0.0.1' || host === 'localhost' || host === '::1' || host === '[::1]';
+  } catch {
+    return false;
+  }
+}
 
 interface JsonRpcRequest {
   jsonrpc?: string;
@@ -20,7 +38,7 @@ interface JsonRpcRequest {
 const MCP_TOOLS = [
   {
     name: 'list_jmeter_tests',
-    description: 'List all discovered JMeter (.jmx) test plan file paths in the workspace or open editor tabs.',
+    description: 'List all discovered JMeter (.jmx) test plan file paths in the workspace or open editor tabs via the JMeter Copilot VS Code extension.',
     inputSchema: {
       type: 'object',
       properties: {},
@@ -29,13 +47,17 @@ const MCP_TOOLS = [
   },
   {
     name: 'run_jmeter_test',
-    description: 'Run a JMeter (.jmx) test plan through the JMeter Copilot extension (updating the Results UI) and return pass/fail summary.',
+    description: 'Run a JMeter (.jmx) test plan through the JMeter Copilot VS Code extension (updating the Results UI) and return pass/fail summary.',
     inputSchema: {
       type: 'object',
       properties: {
         planPath: {
           type: 'string',
           description: 'Absolute, workspace-relative, or filename path to the .jmx file (optional if one .jmx is active/present)'
+        },
+        description: {
+          type: 'string',
+          description: 'Optional description of why the test is being run'
         }
       },
       required: []
@@ -43,7 +65,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'get_jmeter_failures',
-    description: 'Get failed sampler results, assertions, status codes, and response snippets from the latest or specified JMeter run.',
+    description: 'Get failed sampler results, assertions, status codes, and response snippets from the latest or specified JMeter Copilot run.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -61,7 +83,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'get_jmeter_sample_detail',
-    description: 'Get detailed request/response headers, body, URL, method, timing, and assertions for a specific JMeter sample label.',
+    description: 'Get detailed request/response headers, body, URL, method, timing, and assertions for a specific JMeter Copilot sample label.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -80,6 +102,24 @@ const MCP_TOOLS = [
       },
       required: ['label']
     }
+  },
+  {
+    name: 'get_jmeter_run_status',
+    description: 'Check whether JMeter Copilot currently has an active running test or is idle, along with sample counts and the latest run summary.',
+    inputSchema: {
+      type: 'object',
+      properties: {},
+      required: []
+    }
+  },
+  {
+    name: 'stop_jmeter_test',
+    description: 'Stop the currently running JMeter test execution started by the JMeter Copilot VS Code extension.',
+    inputSchema: {
+      type: 'object',
+      properties: {},
+      required: []
+    }
   }
 ];
 
@@ -95,7 +135,7 @@ export class JMeterMcpServer implements vscode.Disposable {
     private readonly runStore: RunStore,
     private readonly runController?: RunController,
     private readonly recentRunsStore?: RecentRunsStore,
-    private readonly version = '0.1.15'
+    private readonly version = '0.1.16'
   ) {}
 
   public getAuthHeaders(): Record<string, string> {
@@ -141,6 +181,12 @@ export class JMeterMcpServer implements vscode.Disposable {
       return;
     }
 
+    if (!isLocalhostHostOrOrigin(req.headers.host) || !isLocalhostHostOrOrigin(req.headers.origin)) {
+      res.writeHead(403, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Forbidden host or origin' }));
+      return;
+    }
+
     const auth = req.headers.authorization;
     if (auth !== `Bearer ${this.authToken}`) {
       res.writeHead(401, { 'Content-Type': 'application/json' });
@@ -148,10 +194,11 @@ export class JMeterMcpServer implements vscode.Disposable {
       return;
     }
 
+    const headerSessionId = typeof req.headers['mcp-session-id'] === 'string' ? req.headers['mcp-session-id'] : undefined;
+
     if (req.method === 'DELETE') {
-      const sessionId = req.headers['mcp-session-id'];
-      if (typeof sessionId === 'string') {
-        this.sessions.delete(sessionId);
+      if (headerSessionId) {
+        this.sessions.delete(headerSessionId);
       }
       res.writeHead(204);
       res.end();
@@ -168,11 +215,38 @@ export class JMeterMcpServer implements vscode.Disposable {
     try {
       bodyText = await new Promise<string>((resolve, reject) => {
         const chunks: Buffer[] = [];
-        req.on('data', (chunk: Buffer) => chunks.push(chunk));
-        req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
-        req.on('error', reject);
+        let totalBytes = 0;
+        let rejected = false;
+        req.on('data', (chunk: Buffer) => {
+          if (rejected) {
+            return;
+          }
+          totalBytes += chunk.length;
+          if (totalBytes > MAX_REQUEST_BODY_BYTES) {
+            rejected = true;
+            reject(new Error('PAYLOAD_TOO_LARGE'));
+            req.destroy();
+            return;
+          }
+          chunks.push(chunk);
+        });
+        req.on('end', () => {
+          if (!rejected) {
+            resolve(Buffer.concat(chunks).toString('utf8'));
+          }
+        });
+        req.on('error', (err) => {
+          if (!rejected) {
+            reject(err);
+          }
+        });
       });
-    } catch {
+    } catch (err) {
+      if (err instanceof Error && err.message === 'PAYLOAD_TOO_LARGE') {
+        res.writeHead(413, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Request payload too large' } }));
+        return;
+      }
       res.writeHead(400, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Failed to read request body' } }));
       return;
@@ -189,6 +263,13 @@ export class JMeterMcpServer implements vscode.Disposable {
 
     const isBatch = Array.isArray(payload);
     const messages: JsonRpcRequest[] = Array.isArray(payload) ? payload : [payload];
+
+    const hasInitialize = messages.some((m) => m?.method === 'initialize');
+    if (headerSessionId && !hasInitialize && !this.sessions.has(headerSessionId)) {
+      res.writeHead(404, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32001, message: 'Unknown or expired MCP session' } }));
+      return;
+    }
     const responses: any[] = [];
     let newSessionId: string | undefined;
 
@@ -237,7 +318,8 @@ export class JMeterMcpServer implements vscode.Disposable {
               result: {
                 protocolVersion: clientProto,
                 capabilities: { tools: {} },
-                serverInfo: { name: 'jmeter-copilot', version: this.version }
+                serverInfo: { name: 'jmeter-copilot', version: this.version },
+                instructions: MCP_SERVER_INSTRUCTIONS
               }
             }
           : undefined
@@ -333,6 +415,14 @@ export class JMeterMcpServer implements vscode.Disposable {
       );
     }
 
+    if (name === 'get_jmeter_run_status') {
+      return await getJmeterRunStatusAsync(this.runStore, this.runController, this.recentRunsStore);
+    }
+
+    if (name === 'stop_jmeter_test') {
+      return stopJmeterTest(this.runner, this.runController);
+    }
+
     throw new Error(`Unknown tool: ${String(name)}`);
   }
 
@@ -362,14 +452,17 @@ export function registerMcpProvider(
     return;
   }
 
-  const server = new JMeterMcpServer(runner, runStore, runController, recentRunsStore);
+  const version = typeof context.extension?.packageJSON?.version === 'string'
+    ? context.extension.packageJSON.version
+    : '0.1.16';
+  const server = new JMeterMcpServer(runner, runStore, runController, recentRunsStore, version);
   context.subscriptions.push(server);
 
   const provider: vscode.McpServerDefinitionProvider<vscode.McpHttpServerDefinition> = {
     async provideMcpServerDefinitions() {
       const url = await server.ensureStarted();
       return [
-        new vscode.McpHttpServerDefinition('JMeter Copilot', vscode.Uri.parse(url), server.getAuthHeaders(), '0.1.15')
+        new vscode.McpHttpServerDefinition('JMeter Copilot', vscode.Uri.parse(url), server.getAuthHeaders(), version)
       ];
     },
     async resolveMcpServerDefinition(def) {

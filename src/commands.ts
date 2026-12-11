@@ -145,9 +145,17 @@ export function registerCommands(context: vscode.ExtensionContext, deps: Command
       const message = error instanceof Error ? error.message : String(error);
       deps.outputChannel.appendLine(`Run failed: ${message}`);
       deps.resultsPanel.postMessage({ type: 'error', message });
-      const choice = await vscode.window.showErrorMessage(message, 'Set JMeter Path');
-      if (choice === 'Set JMeter Path') {
-        void vscode.commands.executeCommand('workbench.action.openSettings', 'jmeter');
+      const isMissingJmeter = /not found|ENOENT|executable|jmeterHome|JAVA_HOME/i.test(message);
+      if (isMissingJmeter) {
+        const choice = await vscode.window.showErrorMessage(message, 'Set JMeter Path');
+        if (choice === 'Set JMeter Path') {
+          void vscode.commands.executeCommand('workbench.action.openSettings', 'jmeter');
+        }
+      } else {
+        const choice = await vscode.window.showErrorMessage(message, 'Show Output');
+        if (choice === 'Show Output') {
+          deps.outputChannel.show(true);
+        }
       }
     }
   }));

@@ -7,7 +7,8 @@ import * as vscode from 'vscode';
 export class JMeterLocator {
   public static async resolve(): Promise<string> {
     const config = vscode.workspace.getConfiguration('jmeter');
-    const configuredPath = config.get<string>('executablePath', '').trim();
+    const configuredPath = config.get<string>('executablePath', '').trim()
+      || config.get<string>('jmeterPath', '').trim();
     if (configuredPath && fs.existsSync(configuredPath)) {
       return configuredPath;
     }
@@ -79,8 +80,15 @@ export class JMeterLocator {
   }
 
   public static async detectVersion(executablePath: string): Promise<string> {
-    const result = cp.execFileSync(executablePath, ['-v'], { encoding: 'utf8' });
-    return result.trim().split(/\r?\n/)[0] || 'unknown';
+    return await new Promise<string>((resolve, reject) => {
+      cp.execFile(executablePath, ['-v'], { encoding: 'utf8' }, (error, stdout) => {
+        if (error) {
+          reject(error);
+          return;
+        }
+        resolve(stdout.trim().split(/\r?\n/)[0] || 'unknown');
+      });
+    });
   }
 }
 
