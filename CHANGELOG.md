@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.17
+
+- Rewrote `README.md` across GitHub and the VS Code Marketplace extension page with clear Copilot vs. Local (`@JMeter`) guidance, Agent Skill + MCP instructions, and troubleshooting while keeping the demo video and payment QR/links.
+
 ## 0.1.16
 
 - Added bundled `jmeter-copilot` Agent Skill (`contributes.chatSkills`) for modern Copilot harness discovery alongside `@JMeter` (`Local`).
